@@ -531,6 +531,11 @@ body:has(.restbar.show) .wrap{padding-bottom:calc(var(--tabh) + 120px + env(safe
 body:has(.restbar.show) .jvfab{display:none}
 .jvctx{white-space:pre-wrap;font-size:12.5px;line-height:1.45;color:var(--soft);margin:8px 0 0;font-family:inherit}
 
+/* Hannah: semana A/B, nota del día y ejercicios del gym */
+.abch{margin:4px 0 14px}
+.hnote{white-space:pre-line;margin:12px 0 4px;padding:10px 12px;border-radius:12px;background:var(--card,#fff);border:1px solid var(--line,#e5e3de);border-left:4px solid #d9a400;font-size:.9rem;line-height:1.4}
+.blk .bx{display:block;margin-top:4px;font-size:.78rem;line-height:1.4;color:var(--soft,#6b7280)}
+
 </style>
 </head>
 <body class="p-carlos">
@@ -581,7 +586,7 @@ const I18N = {
     emptyBase: "Todavía no tiene semana base para este día.",
     more: "Más", copyTo: "Copiar a otro día", saveAsBase: "Guardar como semana base", clearDay: "Vaciar este día",
     clearConfirm: "Se borran todos los bloques de este día.", yesDelete: "Sí, borrar", cancel: "Cancelar",
-    baseTitle: (d) => `Semana base · ${d}`, baseHelp: "Lo que ponga aquí se carga con un toque en cualquier ", baseDone: "Listo",
+    baseTitle: (d) => `Semana base · ${d}`, abWeek: (x) => `Semana ${x}`, baseHelp: "Lo que ponga aquí se carga con un toque en cualquier ", baseDone: "Listo",
     editBase: "Editar semana base", weekOf: (a, b) => `Semana del ${a} al ${b}`,
     weekHours: "Horas de la semana por tipo", weekEmpty: "Sin bloques esta semana todavía.",
     newBlock: "Nuevo bloque", editBlock: "Editar bloque", title: "Qué va a hacer", titlePh: "Ej.: Gimnasio, estudiar IA, caminar",
@@ -640,7 +645,7 @@ const I18N = {
     emptyBase: "Für diesen Tag gibt es noch keine Standardwoche.",
     more: "Mehr", copyTo: "Auf anderen Tag kopieren", saveAsBase: "Als Standardwoche speichern", clearDay: "Tag leeren",
     clearConfirm: "Alle Blöcke dieses Tages werden gelöscht.", yesDelete: "Ja, löschen", cancel: "Abbrechen",
-    baseTitle: (d) => `Standardwoche · ${d}`, baseHelp: "Was du hier einträgst, lädst du mit einem Tipp an jedem ", baseDone: "Fertig",
+    baseTitle: (d) => `Standardwoche · ${d}`, abWeek: (x) => `Woche ${x}`, baseHelp: "Was du hier einträgst, lädst du mit einem Tipp an jedem ", baseDone: "Fertig",
     editBase: "Standardwoche bearbeiten", weekOf: (a, b) => `Woche vom ${a} bis ${b}`,
     weekHours: "Stunden der Woche nach Art", weekEmpty: "Diese Woche noch keine Blöcke.",
     newBlock: "Neuer Block", editBlock: "Block bearbeiten", title: "Was machst du?", titlePh: "z. B. Lernen, Sport, Lesen",
@@ -697,7 +702,7 @@ const I18N = {
     emptyBase: "No base week for this day yet.",
     more: "More", copyTo: "Copy to another day", saveAsBase: "Save as base week", clearDay: "Clear this day",
     clearConfirm: "All blocks on this day will be deleted.", yesDelete: "Yes, delete", cancel: "Cancel",
-    baseTitle: (d) => `Base week · ${d}`, baseHelp: "What you put here loads with one tap on any ", baseDone: "Done",
+    baseTitle: (d) => `Base week · ${d}`, abWeek: (x) => `Week ${x}`, baseHelp: "What you put here loads with one tap on any ", baseDone: "Done",
     editBase: "Edit base week", weekOf: (a, b) => `Week of ${a} – ${b}`,
     weekHours: "Hours this week by type", weekEmpty: "No blocks this week yet.",
     newBlock: "New block", editBlock: "Edit block", title: "What will you do", titlePh: "e.g. Gym, study, walk",
@@ -920,6 +925,7 @@ const S = {
   date: todayKey(),
   base: null,          // weekday (0-6) while editing the base week, else null
   weekBase: false,     // week view shows the base week
+  baseAB: "A",         // Hannah: which base week (A/B) is being edited
   month: todayKey().slice(0, 7),
   filter: "all",
   ready: false, slow: false
@@ -1074,22 +1080,36 @@ async function pump(k) {
 /* ---------- data access ---------- */
 const planId = (p, k) => `${p}_${k}`;
 const tplId = (p, wd) => `${p}_w${wd}`;
+// Hannah: Woche A (KW gerade) y Woche B (KW ungerade), igual que en su artefacto "Tagesplan Hannah – Woche A & B"
+const isoWeek = (d) => { const t = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate())); const w = t.getUTCDay() || 7; t.setUTCDate(t.getUTCDate() + 4 - w); const y = new Date(Date.UTC(t.getUTCFullYear(), 0, 1)); return Math.ceil(((t - y) / 864e5 + 1) / 7); };
+const abOf = (k) => (isoWeek(parseKey(k)) % 2 ? "B" : "A");
+const hasAB = (p) => p === "hannah" && Object.keys(D.tpl).some((id) => id.startsWith("hannah_b") && D.tpl[id]);
+const tplKey = (p, wd, ab) => (p === "hannah" && ab === "B" ? `hannah_b${wd}` : tplId(p, wd));
 const sortB = (a) => a.slice().sort((x, y) => x.s - y.s || x.e - y.e);
 function blocksOf(target) {
-  const doc = target.kind === "tpl" ? D.tpl[tplId(S.person, target.wd)] : D.plans[planId(S.person, target.date)];
+  let doc;
+  if (target.kind === "tpl") doc = D.tpl[tplKey(S.person, target.wd, target.ab)] || (target.ab === "B" ? D.tpl[tplId(S.person, target.wd)] : null);
+  else {
+    doc = D.plans[planId(S.person, target.date)];
+    // Hannah: un día sin guardar muestra la semana A o B que le toca
+    if (!doc && hasAB(S.person)) return blocksOf({ kind: "tpl", wd: parseKey(target.date).getDay(), ab: abOf(target.date) }).map((b) => Object.assign(clone(b), { done: false }));
+  }
   return doc && Array.isArray(doc.blocks) ? sortB(doc.blocks.filter((b) => b && isFinite(b.s) && isFinite(b.e))) : [];
 }
 function setBlocks(target, blocks) {
   blocks = sortB(blocks);
   if (target.kind === "tpl") {
-    const id = tplId(S.person, target.wd);
-    put("tpl", id, blocks.length ? { person: S.person, wd: target.wd, blocks: blocks.map(({ done, ...b }) => b), updated: Date.now() } : null);
+    const ab = S.person === "hannah" && target.ab === "B" ? "B" : undefined;
+    const id = tplKey(S.person, target.wd, ab);
+    put("tpl", id, blocks.length ? Object.assign({ person: S.person, wd: target.wd, blocks: blocks.map(({ done, ...b }) => b), updated: Date.now() }, ab ? { ab } : {}) : null);
   } else {
-    const id = planId(S.person, target.date);
-    put("plans", id, blocks.length ? { person: S.person, date: target.date, blocks, updated: Date.now() } : null);
+    const id = planId(S.person, target.date), prev = D.plans[id];
+    // Hannah con semana A/B: un día vaciado queda vacío (si no, volvería a salir la plantilla)
+    const keepEmpty = hasAB(S.person);
+    put("plans", id, blocks.length || keepEmpty ? Object.assign({ person: S.person, date: target.date, blocks, updated: Date.now() }, prev && prev.note ? { note: prev.note } : {}) : null);
   }
 }
-const curTarget = () => S.base !== null ? { kind: "tpl", wd: S.base } : { kind: "plan", date: S.date };
+const curTarget = () => S.base !== null ? { kind: "tpl", wd: S.base, ab: S.baseAB } : { kind: "plan", date: S.date };
 const txOf = (p = S.person) => Object.entries(D.tx).filter(([, v]) => v && v.person === p).map(([id, v]) => Object.assign({ id }, v));
 
 /* ---------- toast ---------- */
@@ -1180,6 +1200,17 @@ function dialSVG(blocks, isToday, isBase) {
   return `<svg viewBox="0 0 240 240" aria-hidden="true">${s}</svg>`;
 }
 
+/* Hannah: selector de semana A/B y nota del día (exámenes y cambios de su plan) */
+function abChips() {
+  if (!hasAB(S.person)) return "";
+  const t = T();
+  return `<div class="chips abch">${["A", "B"].map((x) => `<button type="button" class="chip" data-act="base-ab" data-v="${x}" aria-pressed="${S.baseAB === x}">${esc(t.abWeek(x))}</button>`).join("")}</div>`;
+}
+function dayNote(k) {
+  const d = D.plans[planId(S.person, k)];
+  return d && d.note ? `<div class="hnote">${esc(String(d.note))}</div>` : "";
+}
+
 function renderDay() {
   const t = T(), isBase = S.base !== null, target = curTarget();
   const blocks = blocksOf(target);
@@ -1204,8 +1235,8 @@ function renderDay() {
 
   const wdName = isBase ? t.wdLong[S.base] : "";
   const head = isBase
-    ? `<h1>${esc(t.baseTitle(wdName))}</h1><p class="sub">${esc(t.baseHelp + wdName + ".")}</p>`
-    : `<h1>${esc(dayLabel(S.date))}</h1><p class="sub">${esc(niceDate(S.date))}</p><div class="strip">${strip}</div>`;
+    ? `<h1>${esc(t.baseTitle(wdName))}</h1><p class="sub">${esc(t.baseHelp + wdName + ".")}</p>${abChips()}`
+    : `<h1>${esc(dayLabel(S.date))}</h1><p class="sub">${esc(niceDate(S.date))}${hasAB(S.person) ? " · " + esc(t.abWeek(abOf(S.date))) : ""}</p><div class="strip">${strip}</div>${dayNote(S.date)}`;
 
   const nowBox = isBase ? "" : `<div class="nowbox">
       <div><small>${esc(isToday ? t.now : t.next)}</small><b>${esc(isToday ? (cur ? cur.t : t.nothingNow) : (nxt ? nxt.t : "—"))}</b></div>
@@ -1219,7 +1250,7 @@ function renderDay() {
   // timeline
   let list = "";
   if (!blocks.length) {
-    const hasTpl = !isBase && blocksOf({ kind: "tpl", wd: parseKey(S.date).getDay() }).length;
+    const hasTpl = !isBase && blocksOf({ kind: "tpl", wd: parseKey(S.date).getDay(), ab: abOf(S.date) }).length;
     list = `<div class="empty"><p><b>${esc(isBase ? t.emptyBase : t.emptyDay)}</b></p><p class="muted">${esc(t.emptyDayHelp)}</p>
       <div class="row" style="justify-content:center;margin-top:14px">${hasTpl ? `<button class="btn pri" data-act="load-base">${esc(t.loadBase)}</button>` : ""}<button class="btn${hasTpl ? "" : " pri"}" data-act="new-block">${IC.plus}${esc(t.add)}</button></div></div>`;
   } else {
@@ -1235,7 +1266,7 @@ function renderDay() {
         <div class="tm"><b>${esc(fmtTime(b.s))}</b><small>${esc(fmtTime(b.e))}</small></div>
         <div class="cd" role="group">
           <span class="sw" aria-hidden="true"></span>
-          <button class="tx" data-act="edit-block" data-id="${esc(b.id)}" style="border:0;background:transparent;text-align:left;padding:0;min-height:44px"><span class="tt">${esc(b.t)}</span><span class="mt">${esc(t.cats[c])} · ${esc(fmtDur(b.e - b.s))}${b.n ? " · " + esc(b.n) : ""}</span></button>
+          <button class="tx" data-act="edit-block" data-id="${esc(b.id)}" style="border:0;background:transparent;text-align:left;padding:0;min-height:44px"><span class="tt">${esc(b.t)}</span><span class="mt">${esc(t.cats[c])} · ${esc(fmtDur(b.e - b.s))}${b.n ? " · " + esc(b.n) : ""}</span>${Array.isArray(b.x) && b.x.length ? `<span class="bx">${b.x.map((l) => esc(l)).join("<br>")}</span>` : ""}</button>
           ${isBase ? "" : `<button class="chk" data-act="toggle" data-id="${esc(b.id)}" aria-pressed="${!!b.done}" aria-label="${esc(b.t)}">${IC.check}</button>`}
         </div></li>`;
       prevEnd = Math.max(prevEnd || 0, b.e);
@@ -1264,7 +1295,7 @@ function renderWeek() {
   let rows = "";
   for (let i = 0; i < 7; i++) {
     const d = addDays(mon, i), k = keyOf(d), wd = d.getDay();
-    const blocks = S.weekBase ? blocksOf({ kind: "tpl", wd }) : blocksOf({ kind: "plan", date: k });
+    const blocks = S.weekBase ? blocksOf({ kind: "tpl", wd, ab: S.baseAB }) : blocksOf({ kind: "plan", date: k });
     const planned = blocks.reduce((a, b) => a + (b.e - b.s), 0);
     const doneMin = blocks.reduce((a, b) => a + (b.done ? b.e - b.s : 0), 0);
     blocks.forEach((b) => { const c = CATS.includes(b.c) ? b.c : "personal"; totals[c] = (totals[c] || 0) + (b.e - b.s); });
@@ -1290,7 +1321,7 @@ function renderWeek() {
       <span style="flex:1"></span>
       <button class="btn${S.weekBase ? " pri" : ""}" data-act="toggle-weekbase" aria-pressed="${S.weekBase}">${esc(S.weekBase ? t.baseDone : t.editBase)}</button>
     </div>
-    <div class="wk">${rows}</div>
+    ${S.weekBase ? abChips() : ""}<div class="wk">${rows}</div>
     <div class="axis" aria-hidden="true"><span></span><div>${ax}</div><span></span></div>
     <h2>${esc(t.weekHours)}</h2>${bars}`;
 }
@@ -1609,6 +1640,7 @@ function saveBlock() {
   const i = blocks.findIndex((b) => b.id === sheetCtx.id);
   const nb = { id: sheetCtx.id || uid(), t: v.t, s: v.s, e: v.e, c: sheetCtx.c, done: i >= 0 ? !!blocks[i].done : false };
   if (v.n) nb.n = v.n;
+  if (i >= 0 && Array.isArray(blocks[i].x)) nb.x = blocks[i].x; // ejercicios del gym de Hannah
   if (i >= 0) blocks[i] = nb; else blocks.push(nb);
   setBlocks(sheetCtx.target, blocks);
   closeSheet(); render(); toast(t.saved);
@@ -1618,7 +1650,7 @@ function saveBlock() {
 function openMore() {
   const t = T(), target = curTarget(), blocks = blocksOf(target);
   const wd = parseKey(S.date).getDay();
-  const hasTpl = blocksOf({ kind: "tpl", wd }).length > 0;
+  const hasTpl = blocksOf({ kind: "tpl", wd, ab: abOf(S.date) }).length > 0;
   if (target.kind === "tpl") {
     openSheet(`<h3>${esc(t.more)}</h3><div class="menu">
       <button class="btn danger" data-act="clear-ask" ${blocks.length ? "" : "disabled"}>${esc(t.clearDay)}</button></div>
@@ -1636,7 +1668,7 @@ function openMore() {
 }
 function loadBase(force) {
   const t = T(), wd = parseKey(S.date).getDay();
-  const tpl = blocksOf({ kind: "tpl", wd });
+  const tpl = blocksOf({ kind: "tpl", wd, ab: abOf(S.date) });
   if (!tpl.length) return;
   const cur = blocksOf({ kind: "plan", date: S.date });
   if (cur.length && !force) { const w = $("lbWarn"); if (w) { w.classList.remove("hidden"); w.innerHTML = `${esc(t.replaceWarn)} <button class="btn danger" data-act="load-base-force" style="margin-left:6px">${esc(t.loadBase)}</button>`; } return; }
@@ -3241,7 +3273,66 @@ function applyCalDay_(k, list) {
   return true;
 }
 /* Cambios que Carlos le pide a Jarvis en el chat: item "op_<n>" con { date, add:[{t,s,e,c,n}], remove:["título o id"], slot:"am"|"pm", gym:<minutos>|-1, eat:[{m:"m1|m2|m3|x",txt,at,p,c,f,kcal}], eatReplace:["m1"] } */
+/* Plan de Hannah, sacado de su artefacto "Tagesplan Hannah – Woche A & B" con tools/hannah-plan.mjs.
+   op = { hannah: { sid, tpl?: { A: { "0": [bloques] … }, B: { … } }, days?: { "AAAA-MM-DD": { note, blocks } }, range?: { from, to } } }
+   bloque = { t, s, e, c, n?, x?: [líneas] }. Los bloques del plan llevan id "hp_…"; los que Hannah agrega a mano se quedan.
+   Lo marcado como hecho se conserva (mismo título y hora). Con "range", los días guardados de ese rango que no vinieron
+   en esta actualización vuelven a la semana A/B que les toca. */
+const isDayKey = (k) => /^\d{4}-\d{2}-\d{2}$/.test(String(k || ""));
+function hpClean(list) {
+  return (Array.isArray(list) ? list : []).filter((x) => x && isFinite(+x.s) && isFinite(+x.e) && +x.e > +x.s && +x.s >= 0 && +x.e <= 1440).slice(0, 40).map((x) => {
+    const b = { id: "hp_" + uid(), t: String(x.t || "Block").slice(0, 80), s: Math.round(+x.s), e: Math.round(+x.e), c: CATS.includes(x.c) ? x.c : "personal" };
+    if (x.n) b.n = String(x.n).slice(0, 160);
+    if (Array.isArray(x.x) && x.x.length) b.x = x.x.slice(0, 16).map((l) => String(l).slice(0, 240));
+    return b;
+  });
+}
+function hpMerge(k, fresh, extra) {
+  const id = planId("hannah", k), prev = D.plans[id], old = prev && Array.isArray(prev.blocks) ? prev.blocks : [];
+  const done = {}; old.forEach((b) => { if (b && b.done) done[b.t + "|" + b.s] = true; });
+  const mine = old.filter((b) => b && !String(b.id).startsWith("hp_"));
+  const blocks = sortB(fresh.map((b) => Object.assign(b, { done: !!done[b.t + "|" + b.s] })).concat(mine));
+  put("plans", id, Object.assign({ person: "hannah", date: k, blocks, updated: Date.now(), src: "plan" }, extra || {}));
+}
+function applyHannah(h) {
+  if (!h || typeof h !== "object") return false;
+  const sid = String(h.sid || "").slice(0, 40);
+  let n = 0;
+  ["A", "B"].forEach((ab) => {
+    const w = h.tpl && h.tpl[ab];
+    if (!w || typeof w !== "object") return;
+    Object.keys(w).forEach((wd) => {
+      const d = +wd; if (!(Number.isInteger(d) && d >= 0 && d <= 6)) return;
+      const bl = hpClean(w[wd]);
+      put("tpl", tplKey("hannah", d, ab), bl.length ? { person: "hannah", wd: d, ab, blocks: sortB(bl), updated: Date.now(), src: "plan" } : null);
+      n++;
+    });
+  });
+  const days = h.days && typeof h.days === "object" ? h.days : {};
+  Object.keys(days).filter(isDayKey).slice(0, 60).forEach((k) => {
+    const d = days[k] || {};
+    const extra = { sid };
+    if (d.note) extra.note = String(d.note).slice(0, 1200);
+    hpMerge(k, hpClean(d.blocks), extra);
+    n++;
+  });
+  const r = h.range || {};
+  if (isDayKey(r.from) && isDayKey(r.to)) {
+    Object.keys(D.plans).forEach((id) => {
+      const m = /^hannah_(\d{4}-\d{2}-\d{2})$/.exec(id), doc = D.plans[id];
+      if (!m || !doc || m[1] < r.from || m[1] > r.to || (sid && doc.sid === sid)) return;
+      const sp = S.person; S.person = "hannah";
+      let fresh;
+      try { fresh = blocksOf({ kind: "tpl", wd: parseKey(m[1]).getDay(), ab: abOf(m[1]) }).map((b) => Object.assign(clone(b), { id: "hp_" + uid() })); }
+      finally { S.person = sp; }
+      hpMerge(m[1], fresh, null);
+      n++;
+    });
+  }
+  return n > 0;
+}
 function applyOp(o) {
+  if (o && o.hannah) return applyHannah(o.hannah);
   // Semana base nueva: { tpl: { "0": [bloques], … "6": [bloques] } }
   if (o && o.tpl && typeof o.tpl === "object") {
     let n = 0;
@@ -3450,8 +3541,9 @@ document.addEventListener("click", (ev) => {
     case "wk-prev": S.date = keyOf(addDays(parseKey(S.date), -7)); render(); break;
     case "wk-next": S.date = keyOf(addDays(parseKey(S.date), 7)); render(); break;
     case "wk-today": S.date = todayKey(); render(); break;
-    case "toggle-weekbase": S.weekBase = !S.weekBase; render(); break;
-    case "open-base": closeSheet(); S.base = +el.dataset.wd; S.tab = "day"; render(); window.scrollTo(0, 0); break;
+    case "toggle-weekbase": S.weekBase = !S.weekBase; S.baseAB = abOf(S.date); render(); break;
+    case "open-base": closeSheet(); if (S.base === null && !S.weekBase) S.baseAB = abOf(S.date); S.base = +el.dataset.wd; S.tab = "day"; render(); window.scrollTo(0, 0); break;
+    case "base-ab": S.baseAB = el.dataset.v === "B" ? "B" : "A"; render(); break;
     case "base-done": S.base = null; render(); break;
     case "new-block": openBlock(null, el.dataset.s ? { s: +el.dataset.s, e: +el.dataset.e } : null); break;
     case "edit-block": openBlock(el.dataset.id); break;

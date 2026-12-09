@@ -1485,7 +1485,66 @@ function applyCalDay_(k, list) {
   return true;
 }
 /* Cambios que Carlos le pide a Jarvis en el chat: item "op_<n>" con { date, add:[{t,s,e,c,n}], remove:["título o id"], slot:"am"|"pm", gym:<minutos>|-1, eat:[{m:"m1|m2|m3|x",txt,at,p,c,f,kcal}], eatReplace:["m1"] } */
+/* Plan de Hannah, sacado de su artefacto "Tagesplan Hannah – Woche A & B" con tools/hannah-plan.mjs.
+   op = { hannah: { sid, tpl?: { A: { "0": [bloques] … }, B: { … } }, days?: { "AAAA-MM-DD": { note, blocks } }, range?: { from, to } } }
+   bloque = { t, s, e, c, n?, x?: [líneas] }. Los bloques del plan llevan id "hp_…"; los que Hannah agrega a mano se quedan.
+   Lo marcado como hecho se conserva (mismo título y hora). Con "range", los días guardados de ese rango que no vinieron
+   en esta actualización vuelven a la semana A/B que les toca. */
+const isDayKey = (k) => /^\d{4}-\d{2}-\d{2}$/.test(String(k || ""));
+function hpClean(list) {
+  return (Array.isArray(list) ? list : []).filter((x) => x && isFinite(+x.s) && isFinite(+x.e) && +x.e > +x.s && +x.s >= 0 && +x.e <= 1440).slice(0, 40).map((x) => {
+    const b = { id: "hp_" + uid(), t: String(x.t || "Block").slice(0, 80), s: Math.round(+x.s), e: Math.round(+x.e), c: CATS.includes(x.c) ? x.c : "personal" };
+    if (x.n) b.n = String(x.n).slice(0, 160);
+    if (Array.isArray(x.x) && x.x.length) b.x = x.x.slice(0, 16).map((l) => String(l).slice(0, 240));
+    return b;
+  });
+}
+function hpMerge(k, fresh, extra) {
+  const id = planId("hannah", k), prev = D.plans[id], old = prev && Array.isArray(prev.blocks) ? prev.blocks : [];
+  const done = {}; old.forEach((b) => { if (b && b.done) done[b.t + "|" + b.s] = true; });
+  const mine = old.filter((b) => b && !String(b.id).startsWith("hp_"));
+  const blocks = sortB(fresh.map((b) => Object.assign(b, { done: !!done[b.t + "|" + b.s] })).concat(mine));
+  put("plans", id, Object.assign({ person: "hannah", date: k, blocks, updated: Date.now(), src: "plan" }, extra || {}));
+}
+function applyHannah(h) {
+  if (!h || typeof h !== "object") return false;
+  const sid = String(h.sid || "").slice(0, 40);
+  let n = 0;
+  ["A", "B"].forEach((ab) => {
+    const w = h.tpl && h.tpl[ab];
+    if (!w || typeof w !== "object") return;
+    Object.keys(w).forEach((wd) => {
+      const d = +wd; if (!(Number.isInteger(d) && d >= 0 && d <= 6)) return;
+      const bl = hpClean(w[wd]);
+      put("tpl", tplKey("hannah", d, ab), bl.length ? { person: "hannah", wd: d, ab, blocks: sortB(bl), updated: Date.now(), src: "plan" } : null);
+      n++;
+    });
+  });
+  const days = h.days && typeof h.days === "object" ? h.days : {};
+  Object.keys(days).filter(isDayKey).slice(0, 60).forEach((k) => {
+    const d = days[k] || {};
+    const extra = { sid };
+    if (d.note) extra.note = String(d.note).slice(0, 1200);
+    hpMerge(k, hpClean(d.blocks), extra);
+    n++;
+  });
+  const r = h.range || {};
+  if (isDayKey(r.from) && isDayKey(r.to)) {
+    Object.keys(D.plans).forEach((id) => {
+      const m = /^hannah_(\d{4}-\d{2}-\d{2})$/.exec(id), doc = D.plans[id];
+      if (!m || !doc || m[1] < r.from || m[1] > r.to || (sid && doc.sid === sid)) return;
+      const sp = S.person; S.person = "hannah";
+      let fresh;
+      try { fresh = blocksOf({ kind: "tpl", wd: parseKey(m[1]).getDay(), ab: abOf(m[1]) }).map((b) => Object.assign(clone(b), { id: "hp_" + uid() })); }
+      finally { S.person = sp; }
+      hpMerge(m[1], fresh, null);
+      n++;
+    });
+  }
+  return n > 0;
+}
 function applyOp(o) {
+  if (o && o.hannah) return applyHannah(o.hannah);
   // Semana base nueva: { tpl: { "0": [bloques], … "6": [bloques] } }
   if (o && o.tpl && typeof o.tpl === "object") {
     let n = 0;

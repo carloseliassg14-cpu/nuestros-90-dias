@@ -362,9 +362,10 @@
   "use strict";
   const DAYS = 90, KEY = "hc90:v1";
   // 0-6: the original 7 habits · 7: time with God (counts from PRAYER_FROM) · 8: no added sugar (extra, never counts)
-  // 9: magnesium at night (counts from MAG_FROM; earlier days keep their old total so full hearts stay full)
-  const SLOTS = 10, SUGAR = 8, PRAYER = 7, PRAYER_FROM = "2026-11-17", MAG = 9, MAG_FROM = "2026-11-24";
-  const coreIdx = (k) => k < PRAYER_FROM ? [0,1,2,3,4,5,6] : k < MAG_FROM ? [0,1,2,3,4,5,6,7] : [0,1,2,3,4,5,6,7,9];
+  // 9: magnesium at night (extra since 9 Dec 2026, like no sugar: never fills the heart)
+  const SLOTS = 10, SUGAR = 8, PRAYER = 7, PRAYER_FROM = "2026-11-17", MAG = 9;
+  const coreIdx = (k) => k < PRAYER_FROM ? [0,1,2,3,4,5,6] : [0,1,2,3,4,5,6,7];
+  const EXTRAS = [SUGAR, MAG];
   const req = (k) => coreIdx(k).length;
 
   /* ---------- Text in three languages ---------- */
@@ -411,7 +412,7 @@
         ["Momento con Dios", "Orar y conectar con Él"],
         ["Sin azúcar añadida", "Las 24 horas del día, de día y de noche"],
         ["Magnesio", "Todas las noches, antes de dormir"]
-      ], extra: "Extra", extraHelp: "No llena el corazón: es un plus de los dos.", sugarStat: (h, c) => `Días sin azúcar: Hannah <b>${h}</b> · Carlos <b>${c}</b>`
+      ], extra: "Extra", extraHelp: "No llenan el corazón: son un plus de los dos.", sugarStat: (h, c) => `Días sin azúcar: Hannah <b>${h}</b> · Carlos <b>${c}</b>`, magStat: (h, c) => `Días con magnesio: Hannah <b>${h}</b> · Carlos <b>${c}</b>`
     },
     en: {
       locale: "en-US",
@@ -455,7 +456,7 @@
         ["Time with God", "Pray and connect with Him"],
         ["No added sugar", "All 24 hours, day and night"],
         ["Magnesium", "Every night, before bed"]
-      ], extra: "Extra", extraHelp: "It doesn't fill the heart: it's a bonus for both of you.", sugarStat: (h, c) => `Sugar-free days: Hannah <b>${h}</b> · Carlos <b>${c}</b>`
+      ], extra: "Extra", extraHelp: "They don't fill the heart: a bonus for both of you.", sugarStat: (h, c) => `Sugar-free days: Hannah <b>${h}</b> · Carlos <b>${c}</b>`, magStat: (h, c) => `Magnesium days: Hannah <b>${h}</b> · Carlos <b>${c}</b>`
     },
     de: {
       locale: "de-DE",
@@ -499,7 +500,7 @@
         ["Zeit mit Gott", "Beten und mit Ihm verbunden sein"],
         ["Kein zugesetzter Zucker", "Volle 24 Stunden, Tag und Nacht"],
         ["Magnesium", "Jeden Abend, vor dem Schlafen"]
-      ], extra: "Extra", extraHelp: "Füllt das Herz nicht: ein Bonus für euch beide.", sugarStat: (h, c) => `Tage ohne Zucker: Hannah <b>${h}</b> · Carlos <b>${c}</b>`
+      ], extra: "Extra", extraHelp: "Füllen das Herz nicht: ein Bonus für euch beide.", sugarStat: (h, c) => `Tage ohne Zucker: Hannah <b>${h}</b> · Carlos <b>${c}</b>`, magStat: (h, c) => `Tage mit Magnesium: Hannah <b>${h}</b> · Carlos <b>${c}</b>`
     }
   };
 
@@ -581,7 +582,7 @@
   const norm = (a) => { const m = Array(SLOTS).fill(false); if (Array.isArray(a)) a.slice(0, SLOTS).forEach((v, i) => m[i] = !!v); return m; };
   const marks = (p, k) => norm(S.data[p][k]);
   const count = (p, k) => { const m = marks(p, k); return coreIdx(k).filter(i => m[i]).length; };
-  const sugarDays = (p) => { let n = 0; for (const k in S.data[p]) if (inRange(k) && marks(p, k)[SUGAR]) n++; return n; };
+  const extraDays = (p, i) => { let n = 0; for (const k in S.data[p]) if (inRange(k) && marks(p, k)[i]) n++; return n; };
   const isWeekend = (k) => { const d = parse(k).getDay(); return d === 0 || d === 6; };
   const dayIndex = (k) => diffDays(parse(S.start), parse(k)) + 1; // 1..90
   const inRange = (k) => { const i = dayIndex(k); return i >= 1 && i <= DAYS; };
@@ -741,7 +742,7 @@
     head.className = "extra-head";
     head.innerHTML = `<span class="tag">${L.extra}</span><span>${L.extraHelp}</span>`;
     ul.appendChild(head);
-    item(SUGAR, true);
+    EXTRAS.forEach(i => item(i, true));
   }
 
   const heartPath = "M12 21C6 16.6 2 13.1 2 8.6 2 5.5 4.4 3 7.4 3c1.9 0 3.5 1 4.6 2.5C13.1 4 14.7 3 16.6 3 19.6 3 22 5.5 22 8.6c0 4.5-4 8-10 12.4z";
@@ -750,7 +751,7 @@
     $("jt").textContent = L.journey;
     $("statDone").innerHTML = L.statDone(fullDays());
     $("statStreak").innerHTML = L.streak(streak());
-    $("statSugar").innerHTML = L.sugarStat(sugarDays("hannah"), sugarDays("carlos"));
+    $("statSugar").innerHTML = L.sugarStat(extraDays("hannah", SUGAR), extraDays("carlos", SUGAR)) + "<br>" + L.magStat(extraDays("hannah", MAG), extraDays("carlos", MAG));
     const g = $("grid");
     g.innerHTML = "";
     for (let i = 0; i < DAYS; i++){
@@ -886,7 +887,7 @@
     renderPeople(); renderHeart(true); renderJourney();
     if (m[i]) {
       const name = NAMES[S.person], o = NAMES[other(S.person)];
-      if (i === SUGAR) toast(pick(M().habit[i], "h" + i), COLORS[i][0], habitIcon(i), false);
+      if (EXTRAS.includes(i)) toast(pick(M().habit[i], "h" + i), COLORS[i][0], habitIcon(i), false);
       else if (both(viewKey) === req(viewKey) * 2) toast(pick(M().together, "tog").replace("{a}", "Hannah").replace("{b}", "Carlos"), "#B5122B", heartIcon, true);
       else if (count(S.person, viewKey) === req(viewKey)) toast(pick(M().half, "half").replace("{name}", name).replace("{other}", o), "#B5122B", heartIcon, true);
       else toast(pick(M().habit[i], "h" + i), COLORS[i][0], habitIcon(i), false);

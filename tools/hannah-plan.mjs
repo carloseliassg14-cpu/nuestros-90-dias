@@ -48,6 +48,10 @@ for (const m of html.matchAll(/<div class="wo">\s*<h3>([\s\S]*?)<\/h3>\s*<ul>([\
   if (k) WORKOUTS[k[1]] = { head, lines: [...m[2].matchAll(/<li>([\s\S]*?)<\/li>/g)].map((x) => strip(x[1])) };
 }
 
+// Reglas del gym ("So trainierst du"), debajo de los ejercicios de cada rutina
+const rulesM = /<h2>So trainierst du[^<]*<\/h2>\s*<ul>([\s\S]*?)<\/ul>/.exec(html);
+const GYM_RULES = rulesM ? [...rulesM[1].matchAll(/<li>([\s\S]*?)<\/li>/g)].map((x) => "Regel: " + strip(x[1])) : [];
+
 /* ---------- misma lógica que el artefacto ---------- */
 const mins = (t) => { const [h, m] = t.split(":").map(Number); return h * 60 + m; };
 const hm = (x) => String(Math.floor(x / 60)).padStart(2, "0") + ":" + String(x % 60).padStart(2, "0");
@@ -89,7 +93,7 @@ function toApp(b, ds) {
     out.x = b.items.map(([m, k, txt]) => { const a = t; t += m; return `${hm(a)}–${hm(t)} ${SUBJ[k] ? SUBJ[k].n : k} · ${txt}`; });
   }
   const g = /^Gym\b.*?(?:Tag|Einheit)\s+([ABC])\b/.exec(b.title);
-  if (g && WORKOUTS[g[1]]) out.x = (out.x || []).concat(WORKOUTS[g[1]].lines);
+  if (g && WORKOUTS[g[1]]) out.x = (out.x || []).concat(WORKOUTS[g[1]].lines, GYM_RULES).slice(0, 16);
   if (ds && b.type === "unterricht") {
     const ex = EXAMS.find((x) => x.d === ds && x.code === b.title && !x.done);
     if (ex) out.t = `Klausur: ${ex.t} (${b.title})`;
@@ -167,6 +171,6 @@ if (args.includes("--send")) {
 
 console.log(JSON.stringify({
   sid, from: FROM, to: TO, woche_heute: weekOf(parseIso(berlinToday)), items: ops.length,
-  tage_mit_aenderungen: Object.keys(days), gym: Object.fromEntries(Object.entries(WORKOUTS).map(([k, v]) => [k, v.head])),
+  tage_mit_aenderungen: Object.keys(days), gym: Object.fromEntries(Object.entries(WORKOUTS).map(([k, v]) => [k, v.head])), gym_regeln: GYM_RULES.length,
   gesendet: args.includes("--send"), aenderungen: stateFile ? changes : undefined
 }, null, 2));
